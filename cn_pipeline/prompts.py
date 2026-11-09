@@ -17,12 +17,17 @@ Estructura de cada entrada:
     - plantilla:          texto con placeholders.
 
 Placeholders disponibles:
-    {tweet}            -> el tweet de odio a responder.
-    {contra_ejemplo}   -> contra-narrativa de ejemplo (one-shot).
+    {tweet}            -> el tweet de odio a responder (con la información
+                          argumentativa anexada tras '|' cuando corresponde).
+    {contra_ejemplo}   -> contra-narrativa de ejemplo (one-shot y CARE).
     {ejemplos}         -> bloque de ejemplos "Tweet: ... Respuesta: ..." (few-shot).
-    {colectivo}        -> colectivo atacado (info argumentativa).
-    {propiedad}        -> propiedad asociada al colectivo.
-    {conclusion}       -> conclusión del tweet (info argumentativa).
+
+A la plantilla de cada técnica el pipeline le anexa, en este orden, la
+instrucción de tipo de contra-narrativa (`CN_TYPE_INSTRUCTIONS`), la nota de
+información argumentativa (`ARG_INFO_NOTE`) y la restricción de salida
+(`OUTPUT_CONSTRAINTS`). Las técnicas de la guía que no se incluyen (flujos de
+varios pasos, ADP y conocimiento integrado) se justifican en el capítulo 3 de
+la tesis.
 """
 
 SYSTEM_ROLE = (
@@ -221,43 +226,3 @@ CN_TYPE_INSTRUCTIONS = {
     ),
     "": "",
 }
-
-# Técnicas de la guía que NO se incluyen como plantilla única y por qué.
-OMITIDAS = {
-    "E. Break the task down": (
-        "No es una plantilla única sino un flujo de trabajo: se divide la tarea "
-        "en varios prompts secuenciales (p. ej. 1) identificar el colectivo "
-        "atacado, 2) generar la contra-narrativa). Requiere orquestar más de una "
-        "llamada al modelo, por lo que no encaja en una única entrada de este "
-        "diccionario."
-    ),
-    "F. Chain of thought (cadena de pensamientos)": (
-        "Solicita al modelo que razone paso a paso. Para esta tarea corre el "
-        "riesgo de que el 'razonamiento' intermedio se filtre en la salida en "
-        "lugar de la contra-narrativa final. Puede habilitarse agregando 'pensá "
-        "paso a paso' a alguna plantilla si se busca auditar la coherencia."
-    ),
-    "G. Prompt de conocimiento integrado": (
-        "Consiste en aportar conocimiento externo al modelo. En este proyecto ya "
-        "se cubre mediante la información argumentativa (colectivo, propiedad, "
-        "conclusión) que inyecta `use_extra_info` en el pipeline, por lo que no "
-        "se duplica como plantilla independiente."
-    ),
-    "H. Skeleton-of-thought": (
-        "Implica dos pasos: primero pedir un esquema/eje del texto y luego "
-        "completarlo. Como es un proceso en dos iteraciones, no es una plantilla "
-        "única y queda fuera de este diccionario."
-    ),
-    "K. ADP (Antes, Después y Puente)": (
-        "Está orientada a planificar la transición de una situación actual a una "
-        "deseada (p. ej. modernización de un Poder Judicial), no a la generación "
-        "de texto argumentativo, por lo que no resulta aplicable a esta tarea."
-    ),
-}
-
-BUENAS_PRACTICAS = [
-    "Verificar la respuesta: el contenido puede ser correcto o una alucinación.",
-    "Anonimizar ejemplos con datos personales antes de usarlos en few-shot.",
-    "Documentar y reutilizar los prompts que resulten efectivos.",
-    "Ajustar el prompt de forma iterativa según los resultados obtenidos.",
-]

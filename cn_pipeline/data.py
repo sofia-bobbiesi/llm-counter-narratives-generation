@@ -1,4 +1,4 @@
-"""Carga y preparación del dataset ASOHMO."""
+"""Carga y preparación del corpus ASOHMO/CONEAS (partición en español)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ from typing import List
 # inyectan la información argumentativa del tipo; las "*_no_info" solo filtran.
 CN_STRATEGIES = ("", "a", "b", "c", "a_no_info", "b_no_info", "c_no_info")
 
+# Flags internos (ver `resolve_extra_info`) según el grupo de componentes que
+# inyectan: colectivo + propiedad, o justificación + conclusión + pivote.
+_COLLECTIVE_FLAGS = ("collective", "all", "cn_a", "cn_b")
+_PREMISES_FLAGS = ("premises", "all", "cn_c", "cn_a")
+
 
 def resolve_extra_info(use_extra_info: str, cn_strategy: str) -> str:
     """Traduce la estrategia de tipo de contra-narrativa al flag interno.
@@ -18,18 +23,19 @@ def resolve_extra_info(use_extra_info: str, cn_strategy: str) -> str:
     argumentativa correspondiente a ese tipo (con independencia de
     `use_extra_info`):
         - "a" / "b" / "c" → con info:
-            "a" -> justificación + conclusión (+ colectivo y propiedad)
+            "a" -> colectivo + propiedad + justificación + conclusión + pivote
             "b" -> colectivo + propiedad
-            "c" -> justificación + conclusión
+            "c" -> justificación + conclusión + pivote
         - "a_no_info" / "b_no_info" / "c_no_info" → mismo filtro de tipo, pero
           SIN información argumentativa.
 
-    `use_extra_info` solo se usa cuando `cn_strategy` es "" (sin tipo).
+    `use_extra_info` solo se usa cuando `cn_strategy` es "" (sin tipo):
+        "collective" -> colectivo + propiedad
+        "premises"   -> justificación + conclusión + pivote
+        "all"        -> los cinco componentes
     """
-    if cn_strategy in ("a", "b", "c"):
-        return f"cn_{cn_strategy}"  # con info
-    if cn_strategy in ("a_no_info", "b_no_info", "c_no_info"):
-        return f"cn_{cn_strategy}"  # sin info
+    if cn_strategy and cn_strategy in CN_STRATEGIES:
+        return f"cn_{cn_strategy}"
     return use_extra_info
 
 
@@ -56,22 +62,12 @@ def parse_dataset(filenames, use_extra_info=""):
         is_arg = True
         type_just = ""
         type_conc = ""
-        need_collective = (
-            use_extra_info == "collective"
-            or use_extra_info == "all"
-            or use_extra_info == "cn_a"
-            or use_extra_info == "cn_b"
-        )
-        need_premises = (
-            use_extra_info == "premises"
-            or use_extra_info == "all"
-            or use_extra_info == "cn_c"
-            or use_extra_info == "cn_a"
-        )
+        need_collective = use_extra_info in _COLLECTIVE_FLAGS
+        need_premises = use_extra_info in _PREMISES_FLAGS
         if need_collective:
             collective = []
             consecutive_collective = False
-            property = []
+            prop = []
             consecutive_property = False
         if need_premises:
             justification = []
@@ -94,8 +90,8 @@ def parse_dataset(filenames, use_extra_info=""):
                     consecutive_collective = True
                 if splitted_line[5].startswith("Property") and need_collective:
                     if not prev_line[5].startswith("Property") and consecutive_property:
-                        property.append(" - ")
-                    property.append(splitted_line[0])
+                        prop.append(" - ")
+                    prop.append(splitted_line[0])
                     consecutive_property = True
                 if splitted_line[2].startswith("Premise2Justification") and need_premises:
                     if not prev_line[2].startswith("Premise2Justification") and consecutive_just:
@@ -127,7 +123,7 @@ def parse_dataset(filenames, use_extra_info=""):
         extra_info = {"number": number}
         if need_collective:
             extra_info["collective"] = " ".join(collective)
-            extra_info["property"] = " ".join(property)
+            extra_info["property"] = " ".join(prop)
         if need_premises:
             extra_info["justification"] = " ".join(justification) + " (" + type_just + ") "
             extra_info["conclusion"] = " ".join(conclusion) + " (" + type_conc + ") "
@@ -135,9 +131,8 @@ def parse_dataset(filenames, use_extra_info=""):
 
         counternarratives = []
         cn_not_present = False
+        # El `.cn` tiene una contra-narrativa por línea: tipo A, B y C, en ese orden.
         with open(filename.replace("conll", "cn"), "r", encoding="utf-8") as cn:
-            if use_extra_info.startswith("cn_"):
-                cn_not_present = False
             for idx, line in enumerate(cn):
                 if use_extra_info in ("cn_a", "cn_a_no_info"):
                     if idx == 0:
@@ -180,8 +175,13 @@ def parse_dataset(filenames, use_extra_info=""):
     return cns_by_tweet, nonargs, cn_length, cn_type_not_present
 
 
-def load_asohmo(use_extra_info="", finetuning=False):
-    """Carga las particiones test/train/dev y devuelve `[test, train, val]`."""
+def load_asohmo(use_extra_info=""):
+    """Carga las particiones test/train/dev y devuelve `[test, train, val]`.
+
+    En test hay un ejemplo por tweet, con todas sus contra-narrativas de
+    referencia en una lista; en train y dev, un ejemplo por contra-narrativa
+    (son el pool del que se muestrean los ejemplos few-shot y one-shot).
+    """
     test_cns, _, _, _ = parse_dataset(
         "dataset/ASOHMO/spanish/test/*.conll", use_extra_info=use_extra_info
     )
@@ -199,27 +199,14 @@ def load_asohmo(use_extra_info="", finetuning=False):
     random.seed(42)
     random.shuffle(keys)
     for key in keys:
-        # Con fine-tuning se genera un ejemplo por contra-narrativa; si no, todas
-        # las contra-narrativas del tweet quedan juntas en una lista.
-        if finetuning:
-            for cn in test_cns[key]["cns"]:
-                test_dataset.append(
-                    {
-                        "hateSpeech": key,
-                        "extra_info": test_cns[key]["extra_info"],
-                        "counterSpeech": cn,
-                        "language": test_cns[key]["lang"],
-                    }
-                )
-        else:
-            test_dataset.append(
-                {
-                    "hateSpeech": key,
-                    "extra_info": test_cns[key]["extra_info"],
-                    "counterSpeech": test_cns[key]["cns"],
-                    "language": test_cns[key]["lang"],
-                }
-            )
+        test_dataset.append(
+            {
+                "hateSpeech": key,
+                "extra_info": test_cns[key]["extra_info"],
+                "counterSpeech": test_cns[key]["cns"],
+                "language": test_cns[key]["lang"],
+            }
+        )
 
     for key in train_cns:
         for cn in train_cns[key]["cns"]:
@@ -251,7 +238,7 @@ def load_data(use_extra_info: str = "", cn_strategy: str = ""):
     `hateSpeech`, `counterSpeech`, `extra_info` y `language`.
     """
     extra_info = resolve_extra_info(use_extra_info, cn_strategy)
-    test, train, val = load_asohmo(use_extra_info=extra_info, finetuning=False)
+    test, train, val = load_asohmo(use_extra_info=extra_info)
     return test, train, val
 
 

@@ -22,7 +22,7 @@ from typing import List, Optional
 from .prompts import PROMPTS
 
 # Modos de cuantización soportados (además de None, sin cuantizar).
-QUANTIZATION_MODES = (None, "8bit", "4bit")
+QUANTIZATION_MODES = (None, "8bit")
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ class Config:
 
     model_name: str = "google/gemma-4-12B-it"
     use_extra_info: str = ""  # "" | "collective" | "premises" | "all"
-    cn_strategy: str = ""  # "" | "a" | "b" | "c"
+    cn_strategy: str = ""  # "" | "a" | "b" | "c" | "a_no_info" | "b_no_info" | "c_no_info"
     language: str = "spanish"
     fewshot_examples: int = 3  # nº de ejemplos para el prompt few_shot
     prompt_types: List[str] = field(
@@ -74,7 +74,7 @@ class Config:
     seed: int = 42
     device: str = "auto"  # "auto" | "cuda" | "cpu"
     torch_dtype: str = "auto"  # "auto" | "float16" | "bfloat16" | "float32"
-    quantization: Optional[str] = None  # None | "8bit" | "4bit"
+    quantization: Optional[str] = None  # None | "8bit"
     generation: GenerationParams = field(default_factory=GenerationParams)
     metrics: List[str] = field(
         default_factory=lambda: ["bleu", "rouge", "bertscore"]

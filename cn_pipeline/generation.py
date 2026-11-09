@@ -1,7 +1,7 @@
 """Carga de modelos, armado de prompts y generación de contra-narrativas.
 
 Responsabilidades:
-    - Detectar si un modelo es de tipo chat o multimodal.
+    - Detectar la familia del modelo (Gemma 4, Ministral 3 u otro modelo de chat).
     - Construir los prompts a partir de la biblioteca `cn_pipeline.prompts`.
     - Anexar la información argumentativa al tweet.
     - Cargar tokenizer + modelo y generar/limpiar la respuesta.
@@ -17,11 +17,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 
 from .prompts import PROMPTS, SYSTEM_ROLE, OUTPUT_CONSTRAINTS, ARG_INFO_NOTE
 
-# Marcadores para detectar modelos que usan formato de chat (instruct).
-CHAT_MODEL_MARKERS = ("llama", "mistral", "falcon", "zephyr", "gemma", "qwen", "mixtral")
-
-# Textos para la información argumentativa. Se usan strings planos (corrigen el
-# bug de `constants.py`, que los define como `set` y renderiza llaves en el prompt).
+# Etiquetas con que se anexa cada componente argumentativo al tweet.
 ARG_LABELS = {
     "collective": "Colectivo contra quien se dirige el odio",
     "property": "Propiedad asociada al colectivo",
@@ -30,11 +26,6 @@ ARG_LABELS = {
     "pivot": "Pivote",
 }
 ARG_ORDER = ["collective", "property", "justification", "conclusion", "pivot"]
-
-
-def is_chat_model(model_name: str) -> bool:
-    """Determina si el modelo usa formato de chat (plantilla de mensajes)."""
-    return any(marker in model_name.lower() for marker in CHAT_MODEL_MARKERS)
 
 
 def is_gemma4_model(model_name: str) -> bool:
@@ -146,7 +137,6 @@ class Generator:
         self.model_name = model_name
         self.device = device if isinstance(device, torch.device) else torch.device(device)
         self.generation_params = dict(generation_params or {})
-        self.is_chat = is_chat_model(model_name)
         self.is_gemma4 = is_gemma4_model(model_name)
         self.is_mistral3 = is_mistral3_model(model_name)
         self.quantization = quantization
@@ -180,8 +170,6 @@ class Generator:
 
         if self.quantization == "8bit":
             return BitsAndBytesConfig(load_in_8bit=True)
-        if self.quantization == "4bit":
-            return BitsAndBytesConfig(load_in_4bit=True)
         raise ValueError(f"quantization desconocida: {self.quantization!r}")
 
     def _load_model(self):
@@ -239,9 +227,9 @@ class Generator:
         """Genera y devuelve la contra-narrativa (solo los tokens nuevos)."""
         gen_kwargs = self._generation_kwargs()
 
-        # Las técnicas de modo "texto" devuelven un string; los modelos de chat
-        # esperan una lista de mensajes. Se normaliza como un turno de usuario.
-        if (self.is_gemma4 or self.is_chat) and isinstance(prompt, str):
+        # Las técnicas de modo "texto" devuelven un string; los modelos esperan
+        # una lista de mensajes. Se normaliza como un turno de usuario.
+        if isinstance(prompt, str):
             prompt = [{"role": "user", "content": prompt}]
 
         if self.is_gemma4:
@@ -279,23 +267,12 @@ class Generator:
                 self.tokenizer.decode(outputs[0][input_len:], skip_special_tokens=True)
             )
 
-        if self.is_chat:
-            encoded = self.tokenizer.apply_chat_template(
-                prompt, add_generation_prompt=True, return_tensors="pt", return_dict=True
-            ).to(self.device)
-            outputs = self.model.generate(**encoded, **gen_kwargs)
-            new_tokens = outputs[0][encoded["input_ids"].shape[-1]:]
-            return clean_response(
-                self.tokenizer.decode(new_tokens, skip_special_tokens=True)
-            )
-
-        inputs = self.tokenizer(
-            prompt, return_tensors="pt", padding=True, truncation=True
+        # Resto de los modelos de chat (p. ej. Llama): plantilla del tokenizer.
+        encoded = self.tokenizer.apply_chat_template(
+            prompt, add_generation_prompt=True, return_tensors="pt", return_dict=True
         ).to(self.device)
-        outputs = self.model.generate(**inputs, **gen_kwargs)
-
-        # Descartar la parte correspondiente al prompt.
-        input_len = inputs["input_ids"].shape[-1]
+        outputs = self.model.generate(**encoded, **gen_kwargs)
+        new_tokens = outputs[0][encoded["input_ids"].shape[-1]:]
         return clean_response(
-            self.tokenizer.decode(outputs[0][input_len:], skip_special_tokens=True)
+            self.tokenizer.decode(new_tokens, skip_special_tokens=True)
         )

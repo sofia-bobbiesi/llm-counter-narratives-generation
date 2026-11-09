@@ -233,7 +233,7 @@ def judge_promedio(scores: dict) -> float:
     """Media normalizada (0–1) de los aspectos del juez; NaN si falta alguno.
 
     `scores` admite claves del backend (`offensive`) o de fila
-    (`judge_offensitive`... `judge_offensive`). Se calcula en código, nunca por
+    (`judge_offensive`). Se calcula en código, nunca por
     el modelo, para que sea determinista y comparable.
     """
     values = []
