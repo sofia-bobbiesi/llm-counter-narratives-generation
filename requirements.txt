@@ -1,14 +1,21 @@
+# Generación (GPU)
 transformers>=5
 torch
 bitsandbytes
 mistral-common
-datasets
 accelerate
+
+# Métricas automáticas
+datasets
 evaluate
 nltk
 bert_score
 rouge-score
-tabulate
-requests
 absl-py
-# sentence_transformers
+
+# Jueces, análisis y figuras
+requests
+pandas
+numpy
+matplotlib
+tabulate
